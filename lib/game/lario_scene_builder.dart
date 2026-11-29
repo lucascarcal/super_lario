@@ -22,14 +22,21 @@ class LarioSceneController {
   final Map<String, Node> _usedBlockNodes = {};
   final Map<String, Node> _coinNodes = {};
   final Map<String, Node> _enemyNodes = {};
+  final Map<int, Node> _cloudNodes = {};
+  final Map<int, Node> _hillNodes = {};
+  final List<_SceneParticle> _particles = [];
 
   final vm.Vector3 _camPos = vm.Vector3(2.5, 4.6, 11.4);
   final vm.Vector3 _camTarget = vm.Vector3(2.0, 1.8, 0.0);
 
   late final PhysicallyBasedMaterial _coinMaterial;
   late final PhysicallyBasedMaterial _usedBlockMaterial;
+  late final PhysicallyBasedMaterial _dustMaterial;
 
   bool _built = false;
+  bool _wasOnGround = true;
+  int _previousCoinCount = 0;
+  final Set<String> _previousAliveEnemies = {};
 
   Node _groupNode(String name, List<Node> children, {Mesh? mesh}) {
     final node = Node(name: name, mesh: mesh);
@@ -57,6 +64,10 @@ class LarioSceneController {
       ..baseColorFactor = vm.Vector4(0.42, 0.28, 0.16, 1.0)
       ..metallicFactor = 0.05
       ..roughnessFactor = 0.78;
+    _dustMaterial = PhysicallyBasedMaterial()
+      ..baseColorFactor = vm.Vector4(0.82, 0.67, 0.42, 0.72)
+      ..metallicFactor = 0.0
+      ..roughnessFactor = 1.0;
 
     _buildScenery();
     _buildBlocks(world);
@@ -64,6 +75,10 @@ class LarioSceneController {
     _buildCoins(world);
     _buildEnemies(world);
     _buildPlayer();
+    _previousCoinCount = world.coinCount;
+    _previousAliveEnemies
+      ..clear()
+      ..addAll(world.enemies.map((enemy) => enemy.id));
     sync(world, dt: 0.0);
   }
 
@@ -99,6 +114,11 @@ class LarioSceneController {
         node.scale = vm.Vector3.all(1.0);
       }
     }
+    _previousCoinCount = world.coinCount;
+    _previousAliveEnemies
+      ..clear()
+      ..addAll(world.enemies.map((enemy) => enemy.id));
+    _wasOnGround = world.player.onGround;
     _camPos.setValues(world.player.x + 2.5, 4.6, 11.4);
     _camTarget.setValues(world.player.x + 2.0, 1.8, 0.0);
     sync(world, dt: 0.0);
@@ -106,6 +126,25 @@ class LarioSceneController {
 
   void sync(LarioWorld world, {required double dt}) {
     if (!_built) return;
+
+    // Living scenery: drifting clouds and subtly swaying hills.
+    for (final entry in _cloudNodes.entries) {
+      final nextX =
+          (entry.value.position.x + dt * (0.08 + entry.key * 0.008) + 2.0) %
+                  82.0 -
+              2.0;
+      entry.value.position = vm.Vector3(
+        nextX,
+        entry.value.position.y,
+        entry.value.position.z,
+      );
+    }
+    for (final entry in _hillNodes.entries) {
+      entry.value.scale =
+          vm.Vector3(1.4, 1.2 + math.sin(world.elapsedTime * 0.25 + entry.key) * 0.025, 0.65);
+    }
+
+    _updateParticles(dt);
 
     // 1. Sync blocks (bump animation + used ?-block swap)
     for (final block in world.blocks) {
@@ -163,6 +202,40 @@ class LarioSceneController {
     // 4. Sync flagpole pennant
     _flagNode.position =
         vm.Vector3(LarioWorld.flagpoleX - 0.55, world.flagHeight, 0.0);
+    _flagNode.rotation = vm.Quaternion.axisAngle(
+      vm.Vector3(0, 1, 0),
+      math.sin(world.elapsedTime * 3.2) * 0.12,
+    );
+
+    // 5. Spawn procedural particles for impacts and movement.
+    final pBeforeEffects = world.player;
+    if (_wasOnGround && !pBeforeEffects.onGround && pBeforeEffects.vy > 8.0) {
+      // Jumping is mostly an airy action, but fast takeoff gets a little dust.
+      _spawnDust(pBeforeEffects.x, pBeforeEffects.y, pBeforeEffects.z, count: 3);
+    }
+    if (!_wasOnGround && pBeforeEffects.onGround) {
+      _spawnDust(pBeforeEffects.x, pBeforeEffects.y, pBeforeEffects.z, count: 8);
+    }
+    if (pBeforeEffects.onGround &&
+        math.sqrt(pBeforeEffects.vx * pBeforeEffects.vx +
+                pBeforeEffects.vz * pBeforeEffects.vz) >
+            3.2 &&
+        ((world.elapsedTime * 12).floor() % 4 == 0)) {
+      _spawnDust(pBeforeEffects.x, pBeforeEffects.y, pBeforeEffects.z, count: 1);
+    }
+    if (world.coinCount > _previousCoinCount) {
+      _spawnSpark(pBeforeEffects.x, pBeforeEffects.y + 1.0, pBeforeEffects.z);
+    }
+    for (final enemy in world.enemies) {
+      if (!enemy.alive && _previousAliveEnemies.contains(enemy.id)) {
+            _spawnDust(enemy.x, enemy.y, enemy.z, count: 7);
+      }
+    }
+    _previousCoinCount = world.coinCount;
+    _previousAliveEnemies
+      ..clear()
+      ..addAll(world.enemies.where((enemy) => enemy.alive).map((e) => e.id));
+    _wasOnGround = pBeforeEffects.onGround;
 
     // 5. Sync Lario character
     final p = world.player;
@@ -170,8 +243,17 @@ class LarioSceneController {
         p.invulnTimer > 0 && ((p.invulnTimer * 16).floor() % 2 == 1);
     _playerRoot.visible = !blinkHide;
     _playerRoot.position = vm.Vector3(p.x, p.y, p.z);
-    _playerRoot.rotation =
+    final speedForward = math.sqrt(p.vx * p.vx + p.vz * p.vz);
+    final leanForward =
+        (-p.vy * 0.018 + speedForward * 0.018).clamp(-0.28, 0.28);
+    final leanSide = (p.vx * 0.012).clamp(-0.18, 0.18);
+    final yawRotation =
         vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), p.facingAngle);
+    final pitchRotation =
+        vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), leanForward);
+    final rollRotation =
+        vm.Quaternion.axisAngle(vm.Vector3(0, 0, 1), -leanSide);
+    _playerRoot.rotation = yawRotation * pitchRotation * rollRotation;
 
     if (!p.onGround) {
       _playerLeftArm.rotation =
@@ -212,6 +294,101 @@ class LarioSceneController {
     _camTarget.z = 0.0;
   }
 
+  void _spawnDust(double x, double y, double z, {required int count}) {
+    for (int i = 0; i < count; i++) {
+      final angle = (i / count) * math.pi * 2 +
+          math.Random().nextDouble() * 0.6;
+      final speed = 0.8 + math.Random().nextDouble() * 1.4;
+      _spawnParticle(
+        vm.Vector3(x, y + 0.12, z),
+        vm.Vector3(
+          math.cos(angle) * speed,
+          0.8 + math.Random().nextDouble() * 1.2,
+          math.sin(angle) * speed,
+        ),
+        0.48,
+      );
+    }
+  }
+
+  void _spawnSpark(double x, double y, double z) {
+    for (int i = 0; i < 10; i++) {
+      final angle = (i / 10) * math.pi * 2;
+      _spawnParticle(
+        vm.Vector3(x, y, z),
+        vm.Vector3(
+          math.cos(angle) * (1.2 + (i % 3) * 0.25),
+          1.8 + (i % 2) * 0.8,
+          math.sin(angle) * (1.2 + (i % 3) * 0.25),
+        ),
+        0.36,
+        color: vm.Vector4(1.0, 0.78, 0.12, 0.9),
+      );
+    }
+  }
+
+  void _spawnParticle(
+    vm.Vector3 position,
+    vm.Vector3 velocity,
+    double life, {
+    vm.Vector4? color,
+  }) {
+    final available = _particles
+        .where((particle) => particle.life <= 0)
+        .toList(growable: false);
+    if (available.isNotEmpty) {
+      final particle = available.first;
+      particle
+        ..life = life
+        ..position.setFrom(position)
+        ..velocity.setFrom(velocity)
+        ..node.visible = true
+        ..node.scale = vm.Vector3.all(0.12);
+      return;
+    }
+
+    if (_particles.length >= 48) return;
+    final material = color == null
+        ? _dustMaterial
+        : (PhysicallyBasedMaterial()
+          ..baseColorFactor = color
+          ..metallicFactor = 0.55
+          ..roughnessFactor = 0.25);
+    final node = Node(
+      name: 'particle_${_particles.length}',
+      mesh: Mesh(SphereGeometry(radius: 0.12), material),
+    )
+      ..position = position.clone()
+      ..scale = vm.Vector3.all(0.12);
+    scene.add(node);
+    _particles.add(
+      _SceneParticle(
+        node: node,
+        position: position.clone(),
+        velocity: velocity.clone(),
+        life: life,
+      ),
+    );
+  }
+
+  void _updateParticles(double dt) {
+    for (final particle in _particles) {
+      if (particle.life <= 0) continue;
+      particle.life -= dt;
+      if (particle.life <= 0) {
+        particle.node.visible = false;
+        continue;
+      }
+      particle.velocity.y -= 5.5 * dt;
+      particle.position.setFrom(
+        particle.position + particle.velocity * dt,
+      );
+      particle.node.position = particle.position;
+      final shrink = (particle.life * 0.22).clamp(0.04, 0.12);
+      particle.node.scale = vm.Vector3.all(shrink);
+    }
+  }
+
   PerspectiveCamera buildCamera() {
     return PerspectiveCamera(
       position: _camPos.clone(),
@@ -235,29 +412,30 @@ class LarioSceneController {
       final cx = i * 7.5 - 2.0;
       final cy = 7.0 + (i % 3) * 1.4;
       final cz = -6.5 - (i % 2) * 2.0;
-      scene.add(
-        _groupNode('cloud_$i', [
+      final cloud = _groupNode('cloud_$i', [
           Node(mesh: Mesh(SphereGeometry(radius: 1.0), cloudMat)),
           Node(mesh: Mesh(SphereGeometry(radius: 0.78), cloudMat))
             ..position = vm.Vector3(-0.85, -0.18, 0.0),
           Node(mesh: Mesh(SphereGeometry(radius: 0.82), cloudMat))
             ..position = vm.Vector3(0.85, -0.15, 0.0),
-        ])..position = vm.Vector3(cx, cy, cz),
-      );
+        ])
+          ..position = vm.Vector3(cx, cy, cz);
+      _cloudNodes[i] = cloud;
+      scene.add(cloud);
     }
 
     // Background rolling green hills
     for (int i = 0; i < 8; i++) {
       final hx = i * 10.0 - 1.0;
       final radius = 2.6 + (i % 2) * 0.9;
-      scene.add(
-        Node(
-          name: 'hill_$i',
-          mesh: Mesh(SphereGeometry(radius: radius), hillMat),
-        )
-          ..position = vm.Vector3(hx, -0.6, -5.6)
-          ..scale = vm.Vector3(1.4, 1.2, 0.65),
-      );
+      final hill = Node(
+        name: 'hill_$i',
+        mesh: Mesh(SphereGeometry(radius: radius), hillMat),
+      )
+        ..position = vm.Vector3(hx, -0.6, -5.6)
+        ..scale = vm.Vector3(1.4, 1.2, 0.65);
+      _hillNodes[i] = hill;
+      scene.add(hill);
     }
   }
 
@@ -680,4 +858,18 @@ class LarioSceneController {
 
     scene.add(_playerRoot);
   }
+}
+
+class _SceneParticle {
+  _SceneParticle({
+    required this.node,
+    required this.position,
+    required this.velocity,
+    required this.life,
+  });
+
+  final Node node;
+  final vm.Vector3 position;
+  final vm.Vector3 velocity;
+  double life;
 }
