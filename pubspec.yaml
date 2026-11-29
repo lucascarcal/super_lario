@@ -1,0 +1,22 @@
+name: super_lario
+description: "Super Lario: cross-platform 3D platformer built with Flutter and flutter_scene in Super Mario style."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_scene: ^0.24.3
+  vector_math: ^2.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  # Run `dart run flutter_scene:init` to configure `flutter_scene_generated/`.
