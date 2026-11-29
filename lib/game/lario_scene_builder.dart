@@ -31,6 +31,12 @@ class LarioSceneController {
 
   bool _built = false;
 
+  Node _groupNode(String name, List<Node> children, {Mesh? mesh}) {
+    final node = Node(name: name, mesh: mesh);
+    node.addAll(children);
+    return node;
+  }
+
   void build(LarioWorld world) {
     if (_built) return;
     _built = true;
@@ -66,28 +72,29 @@ class LarioSceneController {
       final active = _blockNodes[block.id];
       final used = _usedBlockNodes[block.id];
       if (active != null) {
+        active.visible = true;
         active.position = vm.Vector3(block.x, block.y, block.z);
       }
       if (used != null) {
-        used.position = vm.Vector3(block.x, -120, block.z);
+        used.visible = false;
+        used.position = vm.Vector3(block.x, block.y, block.z);
       }
     }
     for (final coin in world.coins) {
-      _ensureCoinNode(coin);
-      final node = _coinNodes[coin.id];
-      if (node != null) {
-        node.position = vm.Vector3(coin.x, coin.y, coin.z);
-      }
+      final node = _ensureCoinNode(coin);
+      node.visible = !coin.collected;
+      node.position = vm.Vector3(coin.x, coin.y, coin.z);
     }
     for (final entry in _coinNodes.entries) {
       final exists = world.coins.any((c) => c.id == entry.key);
       if (!exists) {
-        entry.value.position = vm.Vector3(0, -120, 0);
+        entry.value.visible = false;
       }
     }
     for (final enemy in world.enemies) {
       final node = _enemyNodes[enemy.id];
       if (node != null) {
+        node.visible = true;
         node.position = vm.Vector3(enemy.x, enemy.y, enemy.z);
         node.scale = vm.Vector3.all(1.0);
       }
@@ -108,10 +115,12 @@ class LarioSceneController {
 
       if (block.kind == BlockKind.usedQuestion && used != null) {
         if (active != null) {
-          active.position = vm.Vector3(block.x, -120, block.z);
+          active.visible = false;
         }
+        used.visible = true;
         used.position = vm.Vector3(block.x, bumpY, block.z);
       } else if (active != null) {
+        active.visible = true;
         active.position = vm.Vector3(block.x, bumpY, block.z);
       }
     }
@@ -120,8 +129,9 @@ class LarioSceneController {
     for (final coin in world.coins) {
       final node = _ensureCoinNode(coin);
       if (coin.collected) {
-        node.position = vm.Vector3(coin.x, -120, coin.z);
+        node.visible = false;
       } else {
+        node.visible = true;
         final bob = coin.isPopup
             ? 0.0
             : math.sin(world.elapsedTime * 3.5 + coin.x) * 0.10;
@@ -136,11 +146,13 @@ class LarioSceneController {
       final node = _enemyNodes[enemy.id];
       if (node == null) continue;
       if (!enemy.alive && enemy.squashTimer <= 0) {
-        node.position = vm.Vector3(enemy.x, -120, enemy.z);
+        node.visible = false;
       } else if (!enemy.alive) {
+        node.visible = true;
         node.position = vm.Vector3(enemy.x, enemy.y, enemy.z);
         node.scale = vm.Vector3(1.25, 0.25, 1.25);
       } else {
+        node.visible = true;
         final waddle = math.sin(world.elapsedTime * 10.0 + enemy.x) * 0.08;
         node.position = vm.Vector3(enemy.x, enemy.y, enemy.z);
         node.scale = vm.Vector3.all(1.0);
@@ -156,8 +168,8 @@ class LarioSceneController {
     final p = world.player;
     final blinkHide =
         p.invulnTimer > 0 && ((p.invulnTimer * 16).floor() % 2 == 1);
-    _playerRoot.position =
-        vm.Vector3(p.x, blinkHide ? -120.0 : p.y, p.z);
+    _playerRoot.visible = !blinkHide;
+    _playerRoot.position = vm.Vector3(p.x, p.y, p.z);
     _playerRoot.rotation =
         vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), p.facingAngle);
 
@@ -224,20 +236,13 @@ class LarioSceneController {
       final cy = 7.0 + (i % 3) * 1.4;
       final cz = -6.5 - (i % 2) * 2.0;
       scene.add(
-        Node(
-          name: 'cloud_$i',
-          children: [
-            Node(
-              mesh: Mesh(SphereGeometry(radius: 1.0), cloudMat),
-            ),
-            Node(
-              mesh: Mesh(SphereGeometry(radius: 0.78), cloudMat),
-            )..position = vm.Vector3(-0.85, -0.18, 0.0),
-            Node(
-              mesh: Mesh(SphereGeometry(radius: 0.82), cloudMat),
-            )..position = vm.Vector3(0.85, -0.15, 0.0),
-          ],
-        )..position = vm.Vector3(cx, cy, cz),
+        _groupNode('cloud_$i', [
+          Node(mesh: Mesh(SphereGeometry(radius: 1.0), cloudMat)),
+          Node(mesh: Mesh(SphereGeometry(radius: 0.78), cloudMat))
+            ..position = vm.Vector3(-0.85, -0.18, 0.0),
+          Node(mesh: Mesh(SphereGeometry(radius: 0.82), cloudMat))
+            ..position = vm.Vector3(0.85, -0.15, 0.0),
+        ])..position = vm.Vector3(cx, cy, cz),
       );
     }
 
@@ -311,25 +316,22 @@ class LarioSceneController {
       late final Node node;
       switch (block.kind) {
         case BlockKind.ground:
-          final grassH = 0.34;
+          const grassH = 0.34;
           final soilH = block.height - grassH;
-          node = Node(
-            name: block.id,
-            children: [
-              Node(
-                mesh: Mesh(
-                  CuboidGeometry(vm.Vector3(block.width, grassH, block.depth)),
-                  grassMat,
-                ),
-              )..position = vm.Vector3(0, block.height * 0.5 - grassH * 0.5, 0),
-              Node(
-                mesh: Mesh(
-                  CuboidGeometry(vm.Vector3(block.width, soilH, block.depth)),
-                  soilMat,
-                ),
-              )..position = vm.Vector3(0, -grassH * 0.5, 0),
-            ],
-          );
+          node = _groupNode(block.id, [
+            Node(
+              mesh: Mesh(
+                CuboidGeometry(vm.Vector3(block.width, grassH, block.depth)),
+                grassMat,
+              ),
+            )..position = vm.Vector3(0, block.height * 0.5 - grassH * 0.5, 0),
+            Node(
+              mesh: Mesh(
+                CuboidGeometry(vm.Vector3(block.width, soilH, block.depth)),
+                soilMat,
+              ),
+            )..position = vm.Vector3(0, -grassH * 0.5, 0),
+          ]);
         case BlockKind.brick:
           node = Node(
             name: block.id,
@@ -339,14 +341,9 @@ class LarioSceneController {
             ),
           );
         case BlockKind.question:
-          node = Node(
-            name: block.id,
-            mesh: Mesh(
-              CuboidGeometry(vm.Vector3(block.width, block.height, block.depth)),
-              questionMat,
-            ),
-            children: [
-              // Cream '?' mark accent bar on front face
+          node = _groupNode(
+            block.id,
+            [
               Node(
                 mesh: Mesh(
                   CuboidGeometry(vm.Vector3(0.24, 0.46, 0.08)),
@@ -360,6 +357,10 @@ class LarioSceneController {
                 ),
               )..position = vm.Vector3(0, -0.28, block.depth * 0.5 + 0.02),
             ],
+            mesh: Mesh(
+              CuboidGeometry(vm.Vector3(block.width, block.height, block.depth)),
+              questionMat,
+            ),
           );
           final usedNode = Node(
             name: '${block.id}_used',
@@ -367,7 +368,9 @@ class LarioSceneController {
               CuboidGeometry(vm.Vector3(block.width, block.height, block.depth)),
               _usedBlockMaterial,
             ),
-          )..position = vm.Vector3(block.x, -120, block.z);
+          )
+            ..position = vm.Vector3(block.x, block.y, block.z)
+            ..visible = false;
           _usedBlockNodes[block.id] = usedNode;
           scene.add(usedNode);
         case BlockKind.usedQuestion:
@@ -380,41 +383,38 @@ class LarioSceneController {
           );
         case BlockKind.pipe:
           final shaftH = block.height - 0.36;
-          node = Node(
-            name: block.id,
-            children: [
-              Node(
-                mesh: Mesh(
-                  CylinderGeometry(
-                    bottomRadius: 0.72,
-                    topRadius: 0.72,
-                    height: shaftH,
-                  ),
-                  pipeMat,
+          node = _groupNode(block.id, [
+            Node(
+              mesh: Mesh(
+                CylinderGeometry(
+                  bottomRadius: 0.72,
+                  topRadius: 0.72,
+                  height: shaftH,
                 ),
-              )..position = vm.Vector3(0, -0.18, 0),
-              Node(
-                mesh: Mesh(
-                  CylinderGeometry(
-                    bottomRadius: 0.88,
-                    topRadius: 0.88,
-                    height: 0.38,
-                  ),
-                  pipeMat,
+                pipeMat,
+              ),
+            )..position = vm.Vector3(0, -0.18, 0),
+            Node(
+              mesh: Mesh(
+                CylinderGeometry(
+                  bottomRadius: 0.88,
+                  topRadius: 0.88,
+                  height: 0.38,
                 ),
-              )..position = vm.Vector3(0, block.height * 0.5 - 0.19, 0),
-              Node(
-                mesh: Mesh(
-                  CylinderGeometry(
-                    bottomRadius: 0.66,
-                    topRadius: 0.66,
-                    height: 0.06,
-                  ),
-                  darkMat,
+                pipeMat,
+              ),
+            )..position = vm.Vector3(0, block.height * 0.5 - 0.19, 0),
+            Node(
+              mesh: Mesh(
+                CylinderGeometry(
+                  bottomRadius: 0.66,
+                  topRadius: 0.66,
+                  height: 0.06,
                 ),
-              )..position = vm.Vector3(0, block.height * 0.5 - 0.01, 0),
-            ],
-          );
+                darkMat,
+              ),
+            )..position = vm.Vector3(0, block.height * 0.5 - 0.01, 0),
+          ]);
         case BlockKind.stair:
           node = Node(
             name: block.id,
@@ -424,39 +424,36 @@ class LarioSceneController {
             ),
           );
         case BlockKind.castle:
-          node = Node(
-            name: block.id,
-            children: [
-              Node(
-                mesh: Mesh(
-                  CuboidGeometry(
-                    vm.Vector3(block.width, block.height, block.depth),
-                  ),
-                  castleMat,
+          node = _groupNode(block.id, [
+            Node(
+              mesh: Mesh(
+                CuboidGeometry(
+                  vm.Vector3(block.width, block.height, block.depth),
                 ),
+                castleMat,
               ),
-              Node(
-                mesh: Mesh(
-                  CylinderGeometry(
-                    bottomRadius: 2.3,
-                    topRadius: 0.15,
-                    height: 2.2,
-                  ),
-                  roofMat,
+            ),
+            Node(
+              mesh: Mesh(
+                CylinderGeometry(
+                  bottomRadius: 2.3,
+                  topRadius: 0.15,
+                  height: 2.2,
                 ),
-              )..position = vm.Vector3(0, block.height * 0.5 + 1.1, 0),
-              Node(
-                mesh: Mesh(
-                  CuboidGeometry(vm.Vector3(1.2, 2.0, 0.25)),
-                  darkMat,
-                ),
-              )..position = vm.Vector3(
-                  0,
-                  -block.height * 0.5 + 1.0,
-                  block.depth * 0.5 + 0.05,
-                ),
-            ],
-          );
+                roofMat,
+              ),
+            )..position = vm.Vector3(0, block.height * 0.5 + 1.1, 0),
+            Node(
+              mesh: Mesh(
+                CuboidGeometry(vm.Vector3(1.2, 2.0, 0.25)),
+                darkMat,
+              ),
+            )..position = vm.Vector3(
+                0,
+                -block.height * 0.5 + 1.0,
+                block.depth * 0.5 + 0.05,
+              ),
+          ]);
       }
       node.position = vm.Vector3(block.x, block.y, block.z);
       _blockNodes[block.id] = node;
@@ -477,23 +474,20 @@ class LarioSceneController {
       ..roughnessFactor = 0.45;
 
     scene.add(
-      Node(
-        name: 'flagpole',
-        children: [
-          Node(
-            mesh: Mesh(CuboidGeometry(vm.Vector3(1.0, 0.8, 1.0)), baseMat),
-          )..position = vm.Vector3(0, 0.4, 0),
-          Node(
-            mesh: Mesh(
-              CylinderGeometry(bottomRadius: 0.09, topRadius: 0.09, height: 6.8),
-              poleMat,
-            ),
-          )..position = vm.Vector3(0, 3.8, 0),
-          Node(
-            mesh: Mesh(SphereGeometry(radius: 0.24), _coinMaterial),
-          )..position = vm.Vector3(0, 7.25, 0),
-        ],
-      )..position = vm.Vector3(LarioWorld.flagpoleX, 0.0, 0.0),
+      _groupNode('flagpole', [
+        Node(
+          mesh: Mesh(CuboidGeometry(vm.Vector3(1.0, 0.8, 1.0)), baseMat),
+        )..position = vm.Vector3(0, 0.4, 0),
+        Node(
+          mesh: Mesh(
+            CylinderGeometry(bottomRadius: 0.09, topRadius: 0.09, height: 6.8),
+            poleMat,
+          ),
+        )..position = vm.Vector3(0, 3.8, 0),
+        Node(
+          mesh: Mesh(SphereGeometry(radius: 0.24), _coinMaterial),
+        )..position = vm.Vector3(0, 7.25, 0),
+      ])..position = vm.Vector3(LarioWorld.flagpoleX, 0.0, 0.0),
     );
 
     _flagNode = Node(
@@ -519,17 +513,11 @@ class LarioSceneController {
         CylinderGeometry(bottomRadius: 0.34, topRadius: 0.34, height: 0.12),
         _coinMaterial,
       ),
-      children: [],
-    );
+    )..rotation = vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), math.pi * 0.5);
+
     // Tilt cylinder upright so it spins like a Mario coin.
-    final wrapper = Node(
-      name: '${coin.id}_wrap',
-      children: [
-        coinNode
-          ..rotation =
-              vm.Quaternion.axisAngle(vm.Vector3(1, 0, 0), math.pi * 0.5),
-      ],
-    )..position = vm.Vector3(coin.x, coin.y, coin.z);
+    final wrapper = _groupNode('${coin.id}_wrap', [coinNode])
+      ..position = vm.Vector3(coin.x, coin.y, coin.z);
 
     _coinNodes[coin.id] = wrapper;
     scene.add(wrapper);
@@ -548,35 +536,29 @@ class LarioSceneController {
       ..roughnessFactor = 0.3;
 
     for (final enemy in world.enemies) {
-      final node = Node(
-        name: enemy.id,
-        children: [
-          // Rounded mushroom cap
-          Node(
-            mesh: Mesh(SphereGeometry(radius: 0.44), capMat),
-          )
-            ..position = vm.Vector3(0, 0.56, 0)
-            ..scale = vm.Vector3(1.1, 0.82, 1.0),
-          // Stem body
-          Node(
-            mesh: Mesh(
-              CylinderGeometry(
-                bottomRadius: 0.28,
-                topRadius: 0.22,
-                height: 0.42,
-              ),
-              bodyMat,
+      final node = _groupNode(enemy.id, [
+        Node(
+          mesh: Mesh(SphereGeometry(radius: 0.44), capMat),
+        )
+          ..position = vm.Vector3(0, 0.56, 0)
+          ..scale = vm.Vector3(1.1, 0.82, 1.0),
+        Node(
+          mesh: Mesh(
+            CylinderGeometry(
+              bottomRadius: 0.28,
+              topRadius: 0.22,
+              height: 0.42,
             ),
-          )..position = vm.Vector3(0, 0.24, 0),
-          // Angry eyes
-          Node(
-            mesh: Mesh(SphereGeometry(radius: 0.06), eyeMat),
-          )..position = vm.Vector3(-0.14, 0.56, 0.39),
-          Node(
-            mesh: Mesh(SphereGeometry(radius: 0.06), eyeMat),
-          )..position = vm.Vector3(0.14, 0.56, 0.39),
-        ],
-      )..position = vm.Vector3(enemy.x, enemy.y, enemy.z);
+            bodyMat,
+          ),
+        )..position = vm.Vector3(0, 0.24, 0),
+        Node(
+          mesh: Mesh(SphereGeometry(radius: 0.06), eyeMat),
+        )..position = vm.Vector3(-0.14, 0.56, 0.39),
+        Node(
+          mesh: Mesh(SphereGeometry(radius: 0.06), eyeMat),
+        )..position = vm.Vector3(0.14, 0.56, 0.39),
+      ])..position = vm.Vector3(enemy.x, enemy.y, enemy.z);
 
       _enemyNodes[enemy.id] = node;
       scene.add(node);
@@ -603,120 +585,98 @@ class LarioSceneController {
       ..baseColorFactor = vm.Vector4(0.06, 0.06, 0.08, 1.0)
       ..roughnessFactor = 0.25;
 
-    _playerLeftArm = Node(
-      name: 'lario_l_arm',
-      children: [
-        Node(
-          mesh: Mesh(
-            CylinderGeometry(bottomRadius: 0.08, topRadius: 0.09, height: 0.38),
-            redMat,
-          ),
-        )..position = vm.Vector3(0, -0.18, 0),
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.11), gloveMat),
-        )..position = vm.Vector3(0, -0.38, 0),
-      ],
-    )..position = vm.Vector3(-0.34, 0.84, 0);
+    _playerLeftArm = _groupNode('lario_l_arm', [
+      Node(
+        mesh: Mesh(
+          CylinderGeometry(bottomRadius: 0.08, topRadius: 0.09, height: 0.38),
+          redMat,
+        ),
+      )..position = vm.Vector3(0, -0.18, 0),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.11), gloveMat),
+      )..position = vm.Vector3(0, -0.38, 0),
+    ])..position = vm.Vector3(-0.34, 0.84, 0);
 
-    _playerRightArm = Node(
-      name: 'lario_r_arm',
-      children: [
-        Node(
-          mesh: Mesh(
-            CylinderGeometry(bottomRadius: 0.08, topRadius: 0.09, height: 0.38),
-            redMat,
-          ),
-        )..position = vm.Vector3(0, -0.18, 0),
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.11), gloveMat),
-        )..position = vm.Vector3(0, -0.38, 0),
-      ],
-    )..position = vm.Vector3(0.34, 0.84, 0);
+    _playerRightArm = _groupNode('lario_r_arm', [
+      Node(
+        mesh: Mesh(
+          CylinderGeometry(bottomRadius: 0.08, topRadius: 0.09, height: 0.38),
+          redMat,
+        ),
+      )..position = vm.Vector3(0, -0.18, 0),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.11), gloveMat),
+      )..position = vm.Vector3(0, -0.38, 0),
+    ])..position = vm.Vector3(0.34, 0.84, 0);
 
-    _playerLeftLeg = Node(
-      name: 'lario_l_leg',
-      children: [
-        Node(
-          mesh: Mesh(
-            CylinderGeometry(bottomRadius: 0.10, topRadius: 0.11, height: 0.34),
-            blueMat,
-          ),
-        )..position = vm.Vector3(0, -0.16, 0),
-        Node(
-          mesh: Mesh(CuboidGeometry(vm.Vector3(0.22, 0.14, 0.30)), brownMat),
-        )..position = vm.Vector3(0, -0.34, 0.05),
-      ],
-    )..position = vm.Vector3(-0.15, 0.42, 0);
+    _playerLeftLeg = _groupNode('lario_l_leg', [
+      Node(
+        mesh: Mesh(
+          CylinderGeometry(bottomRadius: 0.10, topRadius: 0.11, height: 0.34),
+          blueMat,
+        ),
+      )..position = vm.Vector3(0, -0.16, 0),
+      Node(
+        mesh: Mesh(CuboidGeometry(vm.Vector3(0.22, 0.14, 0.30)), brownMat),
+      )..position = vm.Vector3(0, -0.34, 0.05),
+    ])..position = vm.Vector3(-0.15, 0.42, 0);
 
-    _playerRightLeg = Node(
-      name: 'lario_r_leg',
-      children: [
-        Node(
-          mesh: Mesh(
-            CylinderGeometry(bottomRadius: 0.10, topRadius: 0.11, height: 0.34),
-            blueMat,
-          ),
-        )..position = vm.Vector3(0, -0.16, 0),
-        Node(
-          mesh: Mesh(CuboidGeometry(vm.Vector3(0.22, 0.14, 0.30)), brownMat),
-        )..position = vm.Vector3(0, -0.34, 0.05),
-      ],
-    )..position = vm.Vector3(0.15, 0.42, 0);
+    _playerRightLeg = _groupNode('lario_r_leg', [
+      Node(
+        mesh: Mesh(
+          CylinderGeometry(bottomRadius: 0.10, topRadius: 0.11, height: 0.34),
+          blueMat,
+        ),
+      )..position = vm.Vector3(0, -0.16, 0),
+      Node(
+        mesh: Mesh(CuboidGeometry(vm.Vector3(0.22, 0.14, 0.30)), brownMat),
+      )..position = vm.Vector3(0, -0.34, 0.05),
+    ])..position = vm.Vector3(0.15, 0.42, 0);
 
-    _playerRoot = Node(
-      name: 'lario',
-      children: [
-        // Overalls torso
-        Node(
-          mesh: Mesh(CuboidGeometry(vm.Vector3(0.48, 0.48, 0.36)), blueMat),
-        )..position = vm.Vector3(0, 0.64, 0),
-        // Red shirt chest
-        Node(
-          mesh: Mesh(CuboidGeometry(vm.Vector3(0.54, 0.18, 0.34)), redMat),
-        )..position = vm.Vector3(0, 0.82, 0),
-        // Gold overall buttons
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.045), _coinMaterial),
-        )..position = vm.Vector3(-0.13, 0.72, 0.19),
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.045), _coinMaterial),
-        )..position = vm.Vector3(0.13, 0.72, 0.19),
-        // Head
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.25), skinMat),
-        )..position = vm.Vector3(0, 1.12, 0),
-        // Nose & Mustache
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.07), skinMat),
-        )..position = vm.Vector3(0, 1.10, 0.25),
-        Node(
-          mesh: Mesh(CuboidGeometry(vm.Vector3(0.22, 0.06, 0.07)), brownMat),
-        )..position = vm.Vector3(0, 1.04, 0.23),
-        // Eyes
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.035), eyeMat),
-        )..position = vm.Vector3(-0.09, 1.17, 0.22),
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.035), eyeMat),
-        )..position = vm.Vector3(0.09, 1.17, 0.22),
-        // Red Cap & Brim
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.27), redMat),
-        )
-          ..position = vm.Vector3(0, 1.24, -0.02)
-          ..scale = vm.Vector3(1.05, 0.72, 1.05),
-        Node(
-          mesh: Mesh(CuboidGeometry(vm.Vector3(0.36, 0.06, 0.24)), redMat),
-        )..position = vm.Vector3(0, 1.23, 0.20),
-        Node(
-          mesh: Mesh(SphereGeometry(radius: 0.07), gloveMat),
-        )..position = vm.Vector3(0, 1.32, 0.22),
-        _playerLeftArm,
-        _playerRightArm,
-        _playerLeftLeg,
-        _playerRightLeg,
-      ],
-    );
+    _playerRoot = _groupNode('lario', [
+      Node(
+        mesh: Mesh(CuboidGeometry(vm.Vector3(0.48, 0.48, 0.36)), blueMat),
+      )..position = vm.Vector3(0, 0.64, 0),
+      Node(
+        mesh: Mesh(CuboidGeometry(vm.Vector3(0.54, 0.18, 0.34)), redMat),
+      )..position = vm.Vector3(0, 0.82, 0),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.045), _coinMaterial),
+      )..position = vm.Vector3(-0.13, 0.72, 0.19),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.045), _coinMaterial),
+      )..position = vm.Vector3(0.13, 0.72, 0.19),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.25), skinMat),
+      )..position = vm.Vector3(0, 1.12, 0),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.07), skinMat),
+      )..position = vm.Vector3(0, 1.10, 0.25),
+      Node(
+        mesh: Mesh(CuboidGeometry(vm.Vector3(0.22, 0.06, 0.07)), brownMat),
+      )..position = vm.Vector3(0, 1.04, 0.23),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.035), eyeMat),
+      )..position = vm.Vector3(-0.09, 1.17, 0.22),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.035), eyeMat),
+      )..position = vm.Vector3(0.09, 1.17, 0.22),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.27), redMat),
+      )
+        ..position = vm.Vector3(0, 1.24, -0.02)
+        ..scale = vm.Vector3(1.05, 0.72, 1.05),
+      Node(
+        mesh: Mesh(CuboidGeometry(vm.Vector3(0.36, 0.06, 0.24)), redMat),
+      )..position = vm.Vector3(0, 1.23, 0.20),
+      Node(
+        mesh: Mesh(SphereGeometry(radius: 0.07), gloveMat),
+      )..position = vm.Vector3(0, 1.32, 0.22),
+      _playerLeftArm,
+      _playerRightArm,
+      _playerLeftLeg,
+      _playerRightLeg,
+    ]);
 
     scene.add(_playerRoot);
   }

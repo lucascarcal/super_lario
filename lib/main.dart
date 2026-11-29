@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' hide Material;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart';
@@ -109,12 +109,12 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
     if (_pressedKeys.contains(LogicalKeyboardKey.arrowLeft) ||
         _pressedKeys.contains(LogicalKeyboardKey.keyA) ||
         _touchLeft) {
-      mx -= 1;
+      mx += 1;
     }
     if (_pressedKeys.contains(LogicalKeyboardKey.arrowRight) ||
         _pressedKeys.contains(LogicalKeyboardKey.keyD) ||
         _touchRight) {
-      mx += 1;
+      mx -= 1;
     }
     if (_pressedKeys.contains(LogicalKeyboardKey.arrowUp) ||
         _pressedKeys.contains(LogicalKeyboardKey.keyW) ||
