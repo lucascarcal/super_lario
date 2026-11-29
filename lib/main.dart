@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -6,10 +8,21 @@ import 'package:flutter_scene/scene.dart';
 
 import 'game/lario_scene_builder.dart';
 import 'game/lario_world.dart';
+import 'mobile_landscape_stub.dart'
+    if (dart.library.js_interop) 'mobile_landscape_web.dart'
+    as mobile_landscape;
 import 'ui/game_hud.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS)) {
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+  }
   runApp(const SuperLarioApp());
 }
 
@@ -50,6 +63,7 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
   late final Ticker _ticker;
 
   bool _sceneReady = false;
+  bool _landscapeBlocked = false;
   Duration _lastElapsed = Duration.zero;
   late bool _showTouchControls;
 
@@ -67,7 +81,8 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
   void initState() {
     super.initState();
     _hudNotifier = ValueNotifier(HudSnapshot.fromWorld(_world));
-    _showTouchControls = defaultTargetPlatform == TargetPlatform.android ||
+    _showTouchControls =
+        defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
 
     _ticker = createTicker(_onTick);
@@ -87,6 +102,10 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
 
   void _onTick(Duration elapsed) {
     if (!_sceneReady) return;
+    if (_landscapeBlocked) {
+      _lastElapsed = elapsed;
+      return;
+    }
     final dt = _lastElapsed == Duration.zero
         ? 1 / 60
         : (elapsed - _lastElapsed).inMicroseconds / 1e6;
@@ -127,10 +146,12 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
       mz += 1;
     }
 
-    final jumpHeld = _pressedKeys.contains(LogicalKeyboardKey.space) ||
+    final jumpHeld =
+        _pressedKeys.contains(LogicalKeyboardKey.space) ||
         _pressedKeys.contains(LogicalKeyboardKey.keyK) ||
         _touchJump;
-    final runHeld = _pressedKeys.contains(LogicalKeyboardKey.shiftLeft) ||
+    final runHeld =
+        _pressedKeys.contains(LogicalKeyboardKey.shiftLeft) ||
         _pressedKeys.contains(LogicalKeyboardKey.shiftRight) ||
         _pressedKeys.contains(LogicalKeyboardKey.keyJ) ||
         _touchRun;
@@ -169,6 +190,10 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
   }
 
   void _startOrRetry() {
+    if (_landscapeBlocked) {
+      _requestLandscape();
+      return;
+    }
     if (_world.status == GameStatus.won ||
         _world.status == GameStatus.gameOver) {
       _resetAndPlay();
@@ -180,11 +205,25 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
   }
 
   void _resetAndPlay() {
+    if (_landscapeBlocked) return;
     _world.reset();
     _world.start();
     _sceneController.resetWorldNodes(_world);
     _hudNotifier.value = HudSnapshot.fromWorld(_world);
     _focusNode.requestFocus();
+  }
+
+  void _requestLandscape() {
+    if (kIsWeb) {
+      unawaited(mobile_landscape.requestLandscape());
+    } else {
+      unawaited(
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]),
+      );
+    }
   }
 
   @override
@@ -197,6 +236,12 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final isMobile =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    _landscapeBlocked = isMobile && size.height > size.width;
+
     return Scaffold(
       body: Focus(
         focusNode: _focusNode,
@@ -207,11 +252,7 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFF4B84F5),
-                Color(0xFF7CB2FF),
-                Color(0xFFBFE0FF),
-              ],
+              colors: [Color(0xFF4B84F5), Color(0xFF7CB2FF), Color(0xFFBFE0FF)],
             ),
           ),
           child: Stack(
@@ -265,6 +306,54 @@ class _SuperLarioScreenState extends State<SuperLarioScreen>
                   );
                 },
               ),
+              if (_landscapeBlocked)
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: const Color(0xF2121830),
+                    child: SafeArea(
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.screen_rotation,
+                                color: Color(0xFFFFD54F),
+                                size: 72,
+                              ),
+                              const SizedBox(height: 18),
+                              const Text(
+                                'Gira el móvil en horizontal para jugar',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              const Text(
+                                'Si no gira automáticamente, gira el dispositivo.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              FilledButton.icon(
+                                onPressed: _requestLandscape,
+                                icon: const Icon(Icons.screen_rotation),
+                                label: const Text('INTENTAR GIRAR'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

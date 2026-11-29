@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -46,4 +48,44 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+val flutterProjectRoot = rootProject.projectDir.parentFile.canonicalFile.toPath()
+val flutterExcludedRoots =
+    listOf(
+        rootProject.projectDir.parentFile.resolve("build").canonicalFile.toPath(),
+        rootProject.projectDir.canonicalFile.toPath(),
+    )
+
+tasks.configureEach {
+    if (name.startsWith("compileFlutterBuild")) {
+        val variant = name.removePrefix("compileFlutterBuild").replaceFirstChar { it.lowercase() }
+        val dependenciesFile =
+            layout.buildDirectory
+                .file("intermediates/flutter/$variant/flutter_build.d")
+                .get()
+                .asFile
+
+        doLast {
+            if (dependenciesFile.isFile) {
+                val contents = dependenciesFile.readText()
+                val separator = contents.indexOf(": ")
+                if (separator < 0) {
+                    throw GradleException("Invalid Flutter dependency file: $dependenciesFile")
+                }
+
+                val inputFiles =
+                    Regex("""(\\ |\S)+""")
+                        .findAll(contents.substring(separator + 2))
+                        .map { it.value }
+                        .filter { input ->
+                            val path = File(input.replace("\\ ", " ")).canonicalFile.toPath()
+                            path != flutterProjectRoot && flutterExcludedRoots.none(path::startsWith)
+                        }
+                        .joinToString(" ")
+
+                dependenciesFile.writeText(contents.substring(0, separator + 2) + inputFiles)
+            }
+        }
+    }
 }

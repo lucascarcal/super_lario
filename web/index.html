@@ -30,7 +30,7 @@
     screen, and it is up to the app to keep its own content out of the way,
     which is what `SafeArea` is for.
   -->
-  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -43,6 +43,24 @@
 
   <title>super_lario</title>
   <link rel="manifest" href="manifest.json">
+  <script>
+    window.lockGameLandscape = async function () {
+      const orientation = window.screen && window.screen.orientation;
+      if (!orientation || typeof orientation.lock !== 'function') return false;
+
+      try {
+        const root = document.documentElement;
+        if (!document.fullscreenElement && root.requestFullscreen) {
+          await root.requestFullscreen();
+        }
+        await orientation.lock('landscape');
+        return true;
+      } catch (error) {
+        console.warn('Could not lock the game to landscape orientation.', error);
+        return false;
+      }
+    };
+  </script>
 </head>
 <body>
   <!--

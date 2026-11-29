@@ -8,7 +8,6 @@ class HudSnapshot {
     required this.score,
     required this.coins,
     required this.lives,
-    required this.timeLeft,
   });
 
   factory HudSnapshot.fromWorld(LarioWorld world) {
@@ -17,7 +16,6 @@ class HudSnapshot {
       score: world.score,
       coins: world.coinCount,
       lives: world.lives,
-      timeLeft: world.timeLeft.ceil(),
     );
   }
 
@@ -25,7 +23,6 @@ class HudSnapshot {
   final int score;
   final int coins;
   final int lives;
-  final int timeLeft;
 
   @override
   bool operator ==(Object other) =>
@@ -33,11 +30,10 @@ class HudSnapshot {
       other.status == status &&
       other.score == score &&
       other.coins == coins &&
-      other.lives == lives &&
-      other.timeLeft == timeLeft;
+      other.lives == lives;
 
   @override
-  int get hashCode => Object.hash(status, score, coins, lives, timeLeft);
+  int get hashCode => Object.hash(status, score, coins, lives);
 }
 
 class GameHud extends StatelessWidget {
@@ -74,18 +70,17 @@ class GameHud extends StatelessWidget {
           // Top retro Super Mario status bar
           Positioned(
             top: 12,
-            left: 16,
-            right: 16,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            left: 12,
+            right: 12,
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 6,
               children: [
                 _HudColumn(
-                  label: 'LARIO',
-                  value: snapshot.score.toString().padLeft(6, '0'),
-                ),
-                _HudColumn(
                   label: 'COINS',
-                  value: 'x${snapshot.coins.toString().padLeft(2, '0')}',
+                  value: snapshot.coins.toString(),
                   accent: const Color(0xFFFFD54F),
                 ),
                 const _HudColumn(
@@ -93,32 +88,22 @@ class GameHud extends StatelessWidget {
                   value: '1-1',
                 ),
                 _HudColumn(
-                  label: 'TIME',
-                  value: snapshot.timeLeft.toString().padLeft(3, '0'),
+                  label: 'LIVES',
+                  value: '♥ ${snapshot.lives}',
+                  accent: const Color(0xFFFF6E6E),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _HudColumn(
-                      label: 'LIVES',
-                      value: '♥ ${snapshot.lives}',
-                      accent: const Color(0xFFFF6E6E),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      tooltip: 'Controles táctiles',
-                      onPressed: onToggleTouchControls,
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.black.withValues(alpha: 0.35),
-                        foregroundColor: Colors.white,
-                      ),
-                      icon: Icon(
-                        showTouchControls
-                            ? Icons.gamepad
-                            : Icons.gamepad_outlined,
-                      ),
-                    ),
-                  ],
+                IconButton(
+                  tooltip: 'Controles táctiles',
+                  onPressed: onToggleTouchControls,
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black.withValues(alpha: 0.35),
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: Icon(
+                    showTouchControls
+                        ? Icons.gamepad
+                        : Icons.gamepad_outlined,
+                  ),
                 ),
               ],
             ),
